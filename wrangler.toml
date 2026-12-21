@@ -1,0 +1,44 @@
+# Cloudflare Worker + Room Durable Object（v1：仅 邀请码 房间）
+# Node 版仍由 server/index.js 运行，与此配置互不影响。
+
+name = "lan-share"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# STUN 服务器（逗号分隔，可写 host:port 或 stun:host:port）：
+# 仅用于发现公网候选地址（NAT 打洞），文件字节永远走 WebRTC 直连，不经服务器；不含 TURN。
+# 默认：Cloudflare 官方 STUN（Anycast，实测 IPv4/IPv6 可达）+ 小米（国内线路，实测可达）。
+# 不默认 Google：国内线路不稳定。留空则只依赖局域网 host 候选。
+STUN_URLS = "stun.cloudflare.com:3478,stun.miwifi.com:3478"
+
+# 房间键是否叠加出口 IP：false（默认）= 仅邀请码哈希，跨网络设备也能进同一房间；
+# true = hash(出口 IP + 邀请码)，仅适合所有设备共享同一公网出口的场景。
+BIND_ROOM_TO_IP = "false"
+
+# 每个 IP 的 WebSocket 连接建立次数限流（固定窗口），超限返回 429
+RATE_LIMIT_MAX = "30"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+
+# 静态前端走免费 Static Assets；只有信令相关路径先经过 Worker
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/server", "/config"]
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiter"
+
+# 免费套餐要求 Durable Object 使用 SQLite 存储后端
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["RateLimiter"]

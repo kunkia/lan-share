@@ -1,0 +1,67 @@
+{
+    "dialogs": {
+        "message_placeholder": "Aḍris",
+        "send-message-title": "Azen izen",
+        "copy": "Nɣel",
+        "title-image-plural": "Tugniwin",
+        "send": "Azen",
+        "title-image": "Tugna",
+        "title-file-plural": "Ifuyla",
+        "base64-text": "aḍris",
+        "auto-accept-instructions-1": "Rmed",
+        "base64-files": "Ifuyla",
+        "hr-or": "NEƔ",
+        "send-message-to": "I:",
+        "title-file": "Afaylu",
+        "close": "Mdel",
+        "accept": "Qbel",
+        "share": "Beṭṭu",
+        "download": "Asader",
+        "language-selector-title": "Sbedd tutlayt",
+        "system-language": "Tutlayt n unagraw",
+        "cancel": "Sefsex",
+        "base64-title-files": "Ifuyla yettwabḍan",
+        "join": "Zeddi",
+        "leave": "Eǧǧ",
+        "decline": "Agwi",
+        "base64-processing": "Asesfer…",
+        "download-again": "Zdem-it-id tikkelt nniḍen",
+        "share-text-title": "Bḍu aḍris n yizen",
+        "base64-title-text": "Aḍris yettwabḍan"
+    },
+    "about": {
+        "github_title": "lan-share deg GitHub",
+        "close-about_aria-label": "Mdel Ɣef lan-share",
+        "tweet_title": "Twiti ɣef lan-share",
+        "faq_title": "Isteqsiyen i d-yettuɣalen s waṭas",
+        "custom_title": "Ḍfer-aɣ-d"
+    },
+    "notifications": {
+        "connecting": "Tuqqna…",
+        "connected": "Yeqqen",
+        "pairing-key-invalid": "Tasarut d tarameɣtut",
+        "copied-to-clipboard": "Yettwanɣel ɣef afus",
+        "offline": "Aqli-k·m ur teqqineḍ ara"
+    },
+    "header": {
+        "about_aria-label": "Ldi Ɣef lan-share",
+        "about_title": "Ɣef lan-share",
+        "language-selector_title": "Fren tutlayt",
+        "install_title": "Sbedd lan-share",
+        "edit-share-mode": "Ẓreg",
+        "notification_title": "Rmed ulɣuten",
+        "cancel-share-mode": "Semmet"
+    },
+    "peer-ui": {
+        "waiting": "Yettraǧu…",
+        "preparing": "Aheyyi…"
+    },
+    "footer": {
+        "display-name_data-placeholder": "Aɛebbi…",
+        "on-this-network": "ɣef uẓeṭṭa-ayi"
+    },
+    "instructions": {
+        "activate-share-mode-and-other-file": "akked ufaylu nniḍen",
+        "activate-share-mode-and-other-files-plural": "akked {{count}} n ifuyla nniḍen"
+    }
+}
