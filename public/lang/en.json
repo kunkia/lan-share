@@ -275,5 +275,10 @@
         "theme-light_title": "Theme: Light (tap to switch)",
         "theme-dark": "Dark",
         "theme-dark_title": "Theme: Dark (tap to switch)"
+    },
+    "tab-standby": {
+        "title": "This browser is already open in another tab",
+        "subtitle": "One browser counts as one device, so other devices only see you once. Switch back to this tab to take over.",
+        "claim": "Use this tab"
     }
 }

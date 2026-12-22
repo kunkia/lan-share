@@ -475,6 +475,51 @@ x-no-peers[drop-bg] * {
     display: none;
 }
 
+/* 同一浏览器多标签页待命提示：只有主标签页作为本机设备上线，其余标签页显示这段提示 */
+
+#tab-standby {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px 16px;
+    text-align: center;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-width: 560px;
+    box-sizing: border-box;
+}
+
+#tab-standby h2 {
+    color: var(--primary-color);
+    margin: 0;
+    font-weight: 600;
+    font-size: 22px;
+    line-height: 30px;
+}
+
+.tab-standby-subtitle {
+    opacity: 0.75;
+    max-width: 420px;
+    font-size: 14px;
+    line-height: 20px;
+}
+
+#tab-standby-claim {
+    margin-top: 4px;
+    padding: 0 22px;
+    background-color: var(--primary-color);
+    color: rgb(var(--bg-color));
+}
+
+body.tab-standby #room-bar,
+body.tab-standby x-peers,
+body.tab-standby x-no-peers,
+body.tab-standby x-instructions {
+    display: none;
+}
+
 /* Footer */
 
 footer {

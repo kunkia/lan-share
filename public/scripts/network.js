@@ -15,7 +15,36 @@ class ServerConnection {
         Events.on('offline', _ => clearTimeout(this._reconnectTimer));
         Events.on('online', _ => this._connect());
 
-        this._getConfig().then(() => this._connect());
+        // 同一浏览器只允许一个“主标签页”作为本机设备连接信令服务器（见 TabLeader）：
+        // 成为主标签页才连接，让出主标签页身份时断开；待命标签页不加入房间，本机与远端都只看到一台设备。
+        this._tabLeader = TabLeader.shared;
+        this._tabLeader.start();
+        Events.on('tab-leader-changed', e => this._onTabLeaderChanged(!!(e.detail && e.detail.isLeader)));
+
+        this._getConfig().then(() => {
+            if (this._tabLeader.isLeader) this._connect();
+        });
+    }
+
+    _onTabLeaderChanged(isLeader) {
+        if (isLeader) {
+            if (this._config) this._connect();
+        }
+        else {
+            this._stepDownFromLeader();
+        }
+    }
+
+    // 让出主标签页身份：立即断开信令并停止收发（不进入自动重连，直到再次成为主标签页）
+    _stepDownFromLeader() {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectAttempts = 0;
+        if (!this._socket) {
+            this._isReconnect = false;
+            return;
+        }
+        this._disconnect();
+        this._isReconnect = false;
     }
 
     _getConfig() {
@@ -71,6 +100,9 @@ class ServerConnection {
 
     _connect() {
         clearTimeout(this._reconnectTimer);
+        // 待命标签页（同一浏览器已有主标签页在连线）不连接信令；等成为主标签页时再连
+        if (!this._tabLeader || !this._tabLeader.isLeader) return;
+        if (!this._config) return;
         if (this._isConnected() || this._isConnecting() || this._isOffline()) return;
         if (this._isReconnect) {
             Events.fire('notify-user', {
@@ -217,6 +249,9 @@ class ServerConnection {
 
         wsUrl.searchParams.append('webrtc_supported', window.isRtcSupported ? 'true' : 'false');
 
+        // 浏览器级身份（localStorage，同浏览器所有标签页共享）：服务端只用它给同一浏览器的设备固定显示名
+        wsUrl.searchParams.append('browser_id', BrowserTabsConnector.getBrowserId());
+
         // 家庭码只以 SHA-256 哈希形式发送；原始码永不到达服务器
         const homeHash = HomeCode.cachedHash();
         if (homeHash) {
@@ -237,11 +272,13 @@ class ServerConnection {
         this.send({ type: 'disconnect' });
 
         const peerId = sessionStorage.getItem('peer_id');
-        BrowserTabsConnector
-            .removePeerIdFromLocalStorage(peerId)
-            .then(_ => {
-                console.log("successfully removed peerId from localStorage");
-            });
+        if (peerId) {
+            BrowserTabsConnector
+                .removePeerIdFromLocalStorage(peerId)
+                .then(_ => {
+                    console.log("successfully removed peerId from localStorage");
+                });
+        }
 
         if (!this._socket) return;
 

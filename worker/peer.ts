@@ -92,9 +92,11 @@ export function isValidUuid(uuid: unknown): uuid is string {
 }
 
 /**
- * 移植自 peer.js _setName：UA -> 设备名，设备名种子由 peerId 决定（同一设备刷新后名字不变）
+ * 移植自 peer.js _setName：UA -> 设备名。
+ * 显示名（随机颜色动物名）种子：同一浏览器所有标签页共享 browserId，所以优先由 browserId 决定
+ * （主标签页在标签页间切换后，远端看到的设备名保持不变）；旧客户端/未带 browserId 时退回 peerId。
  */
-export function parseName(userAgent: string, peerId: string): PeerName {
+export function parseName(userAgent: string, peerId: string, browserId?: string): PeerName {
     const ua = parser(userAgent || "");
 
     let deviceName = "";
@@ -115,7 +117,7 @@ export function parseName(userAgent: string, peerId: string): PeerName {
         separator: " ",
         dictionaries: [colors, animals],
         style: "capital",
-        seed: cyrb53(peerId)
+        seed: cyrb53(browserId || peerId)
     });
 
     return {

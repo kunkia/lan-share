@@ -157,6 +157,12 @@
             <div class="no-peers-subtitle font-subheading" data-i18n-key="instructions.no-peers-subtitle" data-i18n-attrs="text"></div>
             <button type="button" id="no-peers-invite" class="btn btn-rounded no-peers-invite" data-i18n-key="instructions.no-peers-invite" data-i18n-attrs="text"></button>
         </x-no-peers>
+        <!-- 同一浏览器多标签页待命提示：只有主标签页连接信令并作为“本机设备”，其余标签页不加入房间 -->
+        <div id="tab-standby" hidden>
+            <h2 data-i18n-key="tab-standby.title" data-i18n-attrs="text"></h2>
+            <div class="tab-standby-subtitle font-subheading" data-i18n-key="tab-standby.subtitle" data-i18n-attrs="text"></div>
+            <button type="button" id="tab-standby-claim" class="btn btn-rounded" data-i18n-key="tab-standby.claim" data-i18n-attrs="text"></button>
+        </div>
         <x-instructions class="fade-in" data-i18n-key="instructions.x-instructions" data-i18n-attrs="desktop mobile data-drop-peer data-drop-bg"></x-instructions>
         <div id="websocket-fallback" class="text-center" hidden>
             <span data-i18n-key="footer.traffic" data-i18n-attrs="text"></span>

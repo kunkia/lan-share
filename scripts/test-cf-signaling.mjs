@@ -306,6 +306,31 @@ async function main() {
     E.close();
     F.close();
 
+    // ---------- 8b. browser_id：同一浏览器的标签页共享显示名 ----------
+    console.log("\n[8b] browser_id 决定设备显示名（同浏览器多标签页共享）");
+    const H_SN = sha256("home-code-display-name");
+    const BID = crypto.randomUUID();
+    const S1 = new Client("S1");
+    await S1.connect(H_SN, { browser_id: BID });
+    const s1Hello = await S1.hello();
+    const S2 = new Client("S2");
+    await S2.connect(H_SN, { browser_id: BID });
+    const s2Hello = await S2.hello();
+    check(s1Hello.display.peerId !== s2Hello.display.peerId, "同一 browser_id 的两个标签页仍是不同 peerId");
+    check(
+        typeof s1Hello.display.displayName === "string" &&
+            s1Hello.display.displayName.length > 0 &&
+            s1Hello.display.displayName === s2Hello.display.displayName,
+        `同一 browser_id 的标签页显示名一致（${s1Hello.display.displayName}）`
+    );
+    const S3 = new Client("S3");
+    await S3.connect(H_SN, { browser_id: "not-a-uuid" });
+    const s3Hello = await S3.hello();
+    check(!!s3Hello.display.peerId && !!s3Hello.display.displayName, "非法 browser_id 被忽略，仍正常分配 peerId 与显示名");
+    S1.close();
+    S2.close();
+    S3.close();
+
     // ---------- 9. 每 IP 速率限制 ----------
     console.log("\n[9] 每 IP 速率限制（默认 30 次/60s）");
     const H_RL = sha256("home-code-rate-limit");

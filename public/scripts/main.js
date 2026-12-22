@@ -218,6 +218,7 @@ class LanShare {
         this.networkStatusUI = new NetworkStatusUI();
         // PWA 已移除：WebShareTargetUI / WebFileHandlersUI（系统分享接入、文件关联打开，依赖 manifest）不再实例化
         this.noSleepUI = new NoSleepUI();
+        this.standbyNoticeUI = new StandbyNoticeUI();
         this.broadCast = new BrowserTabsConnector();
         this.server = new ServerConnection();
         this.peers = new PeersManager(this.server);

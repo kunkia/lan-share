@@ -111,7 +111,10 @@ export class Room {
         const url = new URL(request.url);
         const peerId = await this._resolvePeerId(url);
         const rtcSupported = url.searchParams.get("webrtc_supported") === "true";
-        const name = parseName(request.headers.get("user-agent") || "", peerId);
+        // 浏览器级身份（可选，同一浏览器的所有标签页共享）：只用于让该浏览器的设备显示名保持稳定
+        const browserIdParam = url.searchParams.get("browser_id") || "";
+        const browserId = isValidUuid(browserIdParam) ? browserIdParam : "";
+        const name = parseName(request.headers.get("user-agent") || "", peerId, browserId);
 
         const pair = new WebSocketPair();
         const client = pair[0];

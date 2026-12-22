@@ -17,6 +17,9 @@ export default class Peer {
         // set peer id
         this._setPeerId(request);
 
+        // set browser id (optional, shared by all tabs of the same browser)
+        this._setBrowserId(request);
+
         // is WebRTC supported
         this._setRtcSupported(request);
 
@@ -136,6 +139,12 @@ export default class Peer {
         }
     }
 
+    _setBrowserId(request) {
+        const searchParams = new URL(request.url, "http://server").searchParams;
+        const browserId = searchParams.get('browser_id');
+        this.browserId = browserId && Peer.isValidUuid(browserId) ? browserId : null;
+    }
+
     _setRtcSupported(request) {
         const searchParams = new URL(request.url, "http://server").searchParams;
         this.rtcSupported = searchParams.get('webrtc_supported') === "true";
@@ -165,7 +174,8 @@ export default class Peer {
             separator: ' ',
             dictionaries: [colors, animals],
             style: 'capital',
-            seed: cyrb53(this.id)
+            // 同一浏览器的所有标签页共享 browserId：显示名按 browserId 生成，主标签页切换后远端看到的名字不变
+            seed: cyrb53(this.browserId || this.id)
         })
 
         this.name = {

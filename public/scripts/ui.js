@@ -4038,3 +4038,30 @@ class NoSleepUI {
         }
     }
 }
+
+// 同一浏览器多标签页待命提示：只有主标签页（TabLeader）连接信令并作为“本机设备”，
+// 其余待命标签页不加入房间、不进入任何设备列表，这里只显示提示和“在此标签页使用”按钮。
+class StandbyNoticeUI {
+    constructor() {
+        this.$el = $('tab-standby');
+        this.$claim = $('tab-standby-claim');
+        this._rendered = false;
+        if (!this.$el) return;
+
+        if (this.$claim) {
+            this.$claim.addEventListener('click', _ => TabLeader.shared.claim());
+        }
+        Events.on('tab-leader-changed', e => this._render(!!(e.detail && e.detail.isLeader)));
+        // 首次拿锁是异步的：稍等再判定，避免主标签页刚打开时闪现待命提示
+        setTimeout(() => {
+            if (!this._rendered) this._render(TabLeader.shared.isLeader);
+        }, 200);
+    }
+
+    _render(isLeader) {
+        this._rendered = true;
+        const standby = !isLeader;
+        document.body.classList.toggle('tab-standby', standby);
+        this.$el.hidden = !standby;
+    }
+}
