@@ -608,6 +608,66 @@ x-dialog hr {
     line-height: 16px;
 }
 
+/* Room network mode（传输网络模式：仅局域网直连 / 允许公网打洞） */
+
+.room-network-mode {
+    margin: 8px 12px 4px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: var(--bg-color-secondary);
+    text-align: left;
+}
+
+.room-network-mode-title {
+    font-weight: 700;
+    margin-bottom: 6px;
+}
+
+.room-network-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 0;
+    cursor: pointer;
+}
+
+.room-network-option + .room-network-option {
+    border-top: 1px solid var(--border-color);
+}
+
+.room-network-option input[type="radio"] {
+    margin: 3px 0 0;
+    flex-shrink: 0;
+    accent-color: var(--primary-color);
+}
+
+.room-network-option-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.room-network-option-label {
+    font-weight: 600;
+}
+
+.room-network-option-hint {
+    opacity: 0.75;
+    line-height: 16px;
+    word-break: break-word;
+}
+
+.room-network-mode-note {
+    margin: 8px 0 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color);
+    opacity: 0.7;
+    font-size: 12px;
+    line-height: 17px;
+    word-break: break-word;
+}
+
 /* Room diagnostics fold */
 
 .room-diagnostics {

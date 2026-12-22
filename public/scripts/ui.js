@@ -816,7 +816,12 @@ class PeerUI {
 
         if (state === 'failed') {
             // 连接失败优先于传输状态：设备行置灰 + 行内显示失败原因和检查提示
-            text = Localization.getTranslation('room.inline-failed', null, {reason: reason || 'timeout'});
+            if (reason === 'public-path-blocked') {
+                text = Localization.getTranslation('room.inline-lan-blocked');
+            }
+            else {
+                text = Localization.getTranslation('room.inline-failed', null, {reason: reason || 'timeout'});
+            }
             tooltip = lastError || '';
         }
         else if (this._status) {
@@ -846,6 +851,9 @@ class PeerUI {
         }
         else {
             switch (state) {
+                case 'verifying':
+                    text = Localization.getTranslation('room.status-verifying');
+                    break;
                 case 'disconnected':
                     text = Localization.getTranslation('room.status-disconnected');
                     break;
@@ -2221,6 +2229,15 @@ class RoomDialog extends Dialog {
         this.$diagnosticsVersion = this.$el.querySelector('.room-diagnostics-version');
         if (this.$diagnosticsVersion) this.$diagnosticsVersion.textContent = `v${APP_VERSION}`;
 
+        // 传输网络模式：仅局域网直连（默认）/ 允许公网打洞
+        this.$networkRadios = this.$el.querySelectorAll('input[name="room-network-mode"]');
+        this.$networkRadios.forEach(radio => {
+            radio.addEventListener('change', () => {
+                if (radio.checked) this._onNetworkModeChange(radio.value);
+            });
+        });
+        this._syncNetworkModeUI();
+
         // 主界面顶部房间条（房间码 + 设备数 + 信令状态 + 邀请按钮）
         this.$roomBar = $('room-bar');
         this.$roomBarInvite = $('room-bar-invite');
@@ -2312,6 +2329,7 @@ class RoomDialog extends Dialog {
         Events.on('online', _ => this._renderRoomBar());
         Events.on('offline', _ => this._renderRoomBar());
         Events.on('translation-loaded', _ => this._renderRoomBar());
+        Events.on('network-mode-changed', _ => this._syncNetworkModeUI());
 
         // 初始渲染（之后随信令/连接事件更新）
         this._refresh();
@@ -2344,6 +2362,7 @@ class RoomDialog extends Dialog {
         this._refresh();
         this._resetChangeCodeBtn();
         this._renderRoomBar();
+        this._syncNetworkModeUI();
         if (this.$diagnostics.open) this._renderDiagnostics();
         this.inputKeyContainer._enableChars();
         super.show();
@@ -2497,6 +2516,54 @@ class RoomDialog extends Dialog {
     _renderDiagnostics() {
         if (!this.$diagnosticsOutput) return;
         this.$diagnosticsOutput.textContent = Diagnostics.getReportText();
+    }
+
+    // 传输网络模式设置 -------------------------------------------------------
+
+    _syncNetworkModeUI() {
+        if (!this.$networkRadios || typeof NetworkMode === 'undefined') return;
+        const mode = NetworkMode.get();
+        this.$networkRadios.forEach(radio => {
+            radio.checked = radio.value === mode;
+        });
+    }
+
+    // 是否有传输正在进行（含已发起请求等待应答 / 接收箱待确认）：进行中禁止切换模式
+    _isTransferInProgress() {
+        const pd = getLanShare();
+        if (!pd) return false;
+        const peers = (pd.peers && pd.peers.peers) || {};
+        for (const peerId in peers) {
+            const peer = peers[peerId];
+            if (!peer) continue;
+            if (peer._busy || peer._requestPending || peer._requestedFilesMeta) return true;
+            if (peer._filesQueue && peer._filesQueue.length > 0) return true;
+            if (peer._filesRequested && peer._filesRequested.length > 0) return true;
+            const $peer = $(peerId);
+            if ($peer && $peer.hasAttribute('status')) return true;
+        }
+        return false;
+    }
+
+    _onNetworkModeChange(mode) {
+        if (typeof NetworkMode === 'undefined') return;
+        mode = mode === NetworkMode.ANY ? NetworkMode.ANY : NetworkMode.LAN;
+        if (mode === NetworkMode.get()) {
+            this._syncNetworkModeUI();
+            return;
+        }
+        if (this._isTransferInProgress()) {
+            this._syncNetworkModeUI();
+            Events.fire('notify-user', Localization.getTranslation('notifications.network-mode-busy'));
+            return;
+        }
+        NetworkMode.set(mode);
+        this._syncNetworkModeUI();
+        Events.fire('notify-user', Localization.getTranslation(
+            mode === NetworkMode.ANY
+                ? 'notifications.network-mode-any-on'
+                : 'notifications.network-mode-lan-on'
+        ));
     }
 
     async _copyDiagnostics() {

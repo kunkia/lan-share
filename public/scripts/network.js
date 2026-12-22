@@ -1,3 +1,128 @@
+// 传输网络模式：lan = 仅局域网直连（默认，硬约束）；any = 允许公网打洞（原有行为）
+class NetworkMode {
+    static STORAGE_KEY = 'transfer_network_mode';
+    static LAN = 'lan';
+    static ANY = 'any';
+
+    static get() {
+        try {
+            return localStorage.getItem(NetworkMode.STORAGE_KEY) === NetworkMode.ANY
+                ? NetworkMode.ANY
+                : NetworkMode.LAN;
+        } catch (e) {
+            return NetworkMode.LAN;
+        }
+    }
+
+    static isLanOnly() {
+        return NetworkMode.get() === NetworkMode.LAN;
+    }
+
+    static set(mode) {
+        mode = mode === NetworkMode.ANY ? NetworkMode.ANY : NetworkMode.LAN;
+        try {
+            if (mode === NetworkMode.ANY) localStorage.setItem(NetworkMode.STORAGE_KEY, NetworkMode.ANY);
+            else localStorage.removeItem(NetworkMode.STORAGE_KEY);
+        } catch (e) {
+            console.error('NetworkMode: failed to persist setting', e);
+        }
+        Events.fire('network-mode-changed', { mode: mode });
+    }
+}
+
+// 仅局域网模式下的路径判定：只认 host 候选 + 局域网地址（内网 IPv4 / ULA / link-local / mDNS .local）。
+// IPv6 家庭局域网内设备通常直接用公网 GUA 地址互访，因此双方同 /64 前缀时按局域网放行。
+class LanPathVerifier {
+    static isHostCandidateString(candidate) {
+        return typeof candidate === 'string' && /(?:^|\s)typ\s+host(?:\s|$)/.test(candidate);
+    }
+
+    // 从 SDP 里剔除非 host 的 a=candidate 行（防止候选内联在 SDP 中绕过过滤）
+    static filterSdp(sdp) {
+        if (typeof sdp !== 'string' || sdp.indexOf('a=candidate:') === -1) return sdp;
+        return sdp.split(/\r?\n/).filter(line => {
+            if (!line.startsWith('a=candidate:')) return true;
+            return LanPathVerifier.isHostCandidateString(line);
+        }).join('\r\n');
+    }
+
+    static _strip(addr) {
+        if (typeof addr !== 'string') return '';
+        let s = addr.trim();
+        if (s.startsWith('[')) {
+            const end = s.indexOf(']');
+            if (end !== -1) s = s.slice(1, end);
+        }
+        const zone = s.indexOf('%');
+        if (zone !== -1) s = s.slice(0, zone);
+        return s;
+    }
+
+    static _isPrivateOrLoopbackIpv4(ip) {
+        const o = ip.split('.').map(n => parseInt(n, 10));
+        if (o.length !== 4 || o.some(n => isNaN(n) || n < 0 || n > 255)) return false;
+        const a = o[0];
+        const b = o[1];
+        return a === 127 || a === 10 || a === 0 ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) ||
+            (a === 169 && b === 254);
+    }
+
+    static _ipv6Groups(ip) {
+        const parts = ip.split('::');
+        if (parts.length > 2) return null;
+        const left = parts[0] ? parts[0].split(':') : [];
+        const right = parts.length === 2 && parts[1] ? parts[1].split(':') : [];
+        if (parts.length === 1 && left.length !== 8) return null;
+        const fill = 8 - left.length - right.length;
+        if (fill < 0) return null;
+        const groups = [...left, ...Array(fill).fill('0'), ...right].map(g => parseInt(g, 16));
+        if (groups.length !== 8 || groups.some(g => isNaN(g) || g < 0 || g > 0xffff)) return null;
+        return groups;
+    }
+
+    // 返回 {kind: 'mdns' | 'private' | 'ipv6-local' | 'ipv6-gua' | 'public' | 'unknown', prefix?}
+    static classifyAddress(address) {
+        if (typeof address !== 'string' || !address.trim()) return {kind: 'unknown'};
+        const raw = address.trim();
+        if (/\.local\.?$/i.test(raw)) return {kind: 'mdns'};
+        const addr = LanPathVerifier._strip(raw);
+        if (!addr) return {kind: 'unknown'};
+        if (!addr.includes(':')) {
+            return LanPathVerifier._isPrivateOrLoopbackIpv4(addr)
+                ? {kind: 'private'}
+                : {kind: 'public'};
+        }
+        const groups = LanPathVerifier._ipv6Groups(addr.toLowerCase());
+        if (!groups) return {kind: 'public'};
+        const isLoopback = groups.slice(0, 7).every(g => g === 0) && groups[7] === 1;
+        const first = groups[0];
+        const isUniqueLocal = (first & 0xfe00) === 0xfc00;
+        const isLinkLocal = (first & 0xffc0) === 0xfe80;
+        if (isLoopback || isUniqueLocal || isLinkLocal) return {kind: 'ipv6-local'};
+        return {kind: 'ipv6-gua', prefix: groups.slice(0, 4).join(':')};
+    }
+
+    static verifyPair(pair) {
+        if (!pair) return {ok: false, reason: 'no-selected-pair'};
+        if (pair.localType !== 'host' || pair.remoteType !== 'host') {
+            return {ok: false, reason: 'non-host-candidate'};
+        }
+        const local = LanPathVerifier.classifyAddress(pair.localAddress);
+        const remote = LanPathVerifier.classifyAddress(pair.remoteAddress);
+        const lanKinds = ['mdns', 'private', 'ipv6-local'];
+        if (lanKinds.includes(local.kind) && lanKinds.includes(remote.kind)) {
+            return {ok: true, sharedGua64: false, local: local.kind, remote: remote.kind};
+        }
+        // IPv6 公网 GUA：两端同 /64 前缀视为同一局域网链路放行
+        if (local.kind === 'ipv6-gua' && remote.kind === 'ipv6-gua' && local.prefix === remote.prefix) {
+            return {ok: true, sharedGua64: true, local: local.kind, remote: remote.kind};
+        }
+        return {ok: false, reason: 'public-path', local: local.kind, remote: remote.kind};
+    }
+}
+
 class ServerConnection {
 
     constructor() {
@@ -582,6 +707,11 @@ class Peer {
     }
 
     _onFilesTransferRequest(request) {
+        if (NetworkMode.isLanOnly() && this._lanVerified !== true) {
+            // 仅局域网模式：连接路径尚未校验通过（或为 WS 中转）时拒绝接收文件
+            this.sendJSON({type: 'files-transfer-response', accepted: false, reason: 'lan-not-verified'});
+            return;
+        }
         if (this._requestPending) {
             // Only accept one request at a time per peer
             this.sendJSON({type: 'files-transfer-response', accepted: false});
@@ -783,6 +913,8 @@ class RTCPeer extends Peer {
 
         this.rtcSupported = true;
         this.rtcConfig = rtcConfig;
+        // 服务端下发的原始 RTC 配置（含 STUN）；仅局域网模式下实际建连时会去掉 iceServers
+        this._serverRtcConfig = rtcConfig;
 
         this._conn = null;
         this._channel = null;
@@ -797,6 +929,12 @@ class RTCPeer extends Peer {
         this._selectedCandidatePair = null;
         this._suspended = false;
         this._destroyed = false;
+        // 仅局域网模式：选中候选对校验状态
+        this._lanVerified = false;
+        this._lanBlocked = false;       // 曾因检测到公网路径被断开：不自动重连，仅用户手动重试可恢复
+        this._lanVerifyInProgress = false;
+        this._lanVerifyTimer = null;
+        this._lanVerifyDeadline = 0;
 
         Events.on('beforeunload', e => this._onBeforeUnload(e));
         Events.on('pagehide', _ => this._onPageHide());
@@ -812,19 +950,29 @@ class RTCPeer extends Peer {
     // caller 发起（或重建）一次全新连接：新 RTCPeerConnection + DataChannel + offer
     _startAsCaller() {
         this._suspended = false;
+        this._lanBlocked = false;
+        this._lanVerified = false;
         this._closeConnection();
         this._openConnection();
         this._openChannel();
         this._armConnectTimeout();
     }
 
+    // 仅局域网模式下不提供 iceServers：浏览器不会向任何 STUN 服务器发请求，只收集 host 候选
+    _getRtcConfig() {
+        const base = this._serverRtcConfig || this.rtcConfig || {};
+        if (!NetworkMode.isLanOnly()) return base;
+        return {...base, iceServers: []};
+    }
+
     _openConnection() {
         if (this._conn && this._conn.signalingState !== 'closed') return;
-        this._conn = new RTCPeerConnection(this.rtcConfig);
+        this._conn = new RTCPeerConnection(this._getRtcConfig());
         this._remoteDescriptionSet = false;
         this._remoteFingerprint = null;
         this._candidateTypes = {host: 0, srflx: 0, prflx: 0, relay: 0};
         this._selectedCandidatePair = null;
+        this._lanVerified = false;
 
         this._conn.onicecandidate = e => this._onIceCandidate(e);
         this._conn.onicecandidateerror = e => this._onIceCandidateError(e);
@@ -855,7 +1003,14 @@ class RTCPeer extends Peer {
         if (!this._conn) return;
         this._conn
             .setLocalDescription(description)
-            .then(_ => this._sendSignal({ sdp: description }))
+            .then(_ => {
+                let outgoing = description;
+                if (NetworkMode.isLanOnly() && outgoing && typeof outgoing.sdp === 'string') {
+                    const sdp = LanPathVerifier.filterSdp(outgoing.sdp);
+                    if (sdp !== outgoing.sdp) outgoing = {type: outgoing.type, sdp: sdp};
+                }
+                this._sendSignal({ sdp: outgoing });
+            })
             .catch(e => this._onError(e));
     }
 
@@ -865,6 +1020,11 @@ class RTCPeer extends Peer {
         const match = / typ (\w+)/.exec(event.candidate.candidate || '');
         const type = event.candidate.type || (match ? match[1] : 'unknown');
         if (this._candidateTypes[type] !== undefined) this._candidateTypes[type]++;
+        // 仅局域网模式：只外发 host 候选，srflx/prflx/relay 一律丢弃
+        if (NetworkMode.isLanOnly() && type !== 'host') {
+            console.log('RTC: lan-only mode drops non-host local candidate:', type);
+            return;
+        }
         this._sendSignal({ ice: event.candidate });
     }
 
@@ -926,8 +1086,14 @@ class RTCPeer extends Peer {
 
         if (!this._conn || this._conn.signalingState === 'closed') this._openConnection();
 
+        let remoteDescription = sdp;
+        if (NetworkMode.isLanOnly() && sdp && typeof sdp.sdp === 'string') {
+            const sdpFiltered = LanPathVerifier.filterSdp(sdp.sdp);
+            if (sdpFiltered !== sdp.sdp) remoteDescription = {type: sdp.type, sdp: sdpFiltered};
+        }
+
         try {
-            await this._conn.setRemoteDescription(sdp);
+            await this._conn.setRemoteDescription(remoteDescription);
         } catch (e) {
             // 例如过期的 answer / offer
             this._onError(e);
@@ -954,6 +1120,11 @@ class RTCPeer extends Peer {
 
     _addIceCandidate(candidateInit) {
         if (!candidateInit) return;
+        // 仅局域网模式：远端候选只接受 host，srflx/prflx/relay 一律丢弃
+        if (NetworkMode.isLanOnly() && !LanPathVerifier.isHostCandidateString(candidateInit.candidate || '')) {
+            console.log('RTC: lan-only mode drops non-host remote candidate');
+            return;
+        }
         const candidate = new RTCIceCandidate(candidateInit);
         if (!this._conn || !this._remoteDescriptionSet) {
             this._pendingIce.push(candidate);
@@ -987,9 +1158,106 @@ class RTCPeer extends Peer {
         this._connectTimer = null;
         clearTimeout(this._iceRestartTimer);
         this._iceRestartTimer = null;
+
+        if (NetworkMode.isLanOnly()) {
+            // 仅局域网模式：候选过滤只能保证交换到的地址来自局域网；通道打开后再校验浏览器实际选中的
+            // 候选对地址，校验通过前不宣布 connected，也不允许发起/接收传输。
+            this._lanVerified = false;
+            this._emitState('verifying');
+            this._startLanVerification();
+            return;
+        }
+
+        this._completeConnection();
+    }
+
+    _completeConnection() {
+        this._connectAttempt = 0;
+        clearTimeout(this._connectTimer);
+        this._connectTimer = null;
+        clearTimeout(this._iceRestartTimer);
+        this._iceRestartTimer = null;
         this._emitState('connected');
         this._collectCandidateStats();
         Events.fire('peer-connected', {peerId: this._peerId, connectionHash: this.getConnectionHash()});
+    }
+
+    // 仅局域网模式：轮询 getStats 读取当前选中的候选对，直到拿到结果或超时（超时按不安全处理）
+    _startLanVerification() {
+        if (this._destroyed || this._lanBlocked) return;
+        if (this._lanVerifyInProgress) return;
+        if (!this._channel || this._channel.readyState !== 'open') return;
+        this._lanVerifyInProgress = true;
+        this._lanVerifyDeadline = Date.now() + 3000;
+        clearTimeout(this._lanVerifyTimer);
+        const conn = this._conn;
+
+        const attempt = async () => {
+            this._lanVerifyTimer = null;
+            if (this._destroyed || this._conn !== conn || this._lanBlocked) {
+                this._lanVerifyInProgress = false;
+                return;
+            }
+            if (!this._channel || this._channel.readyState !== 'open') {
+                this._lanVerifyInProgress = false;
+                return;
+            }
+            let pair = null;
+            try {
+                pair = await this._readSelectedPair(conn);
+            } catch (e) {
+                console.warn('RTC: getStats failed during lan verification', e);
+            }
+            if (this._destroyed || this._conn !== conn || this._lanBlocked) {
+                this._lanVerifyInProgress = false;
+                return;
+            }
+            if (pair) {
+                const check = LanPathVerifier.verifyPair(pair);
+                if (check.ok) {
+                    this._lanVerifyInProgress = false;
+                    this._selectedCandidatePair = pair;
+                    this._lanVerified = true;
+                    Events.fire('peer-lan-verified', {
+                        peerId: this._peerId,
+                        selectedPair: pair,
+                        sharedGua64: !!check.sharedGua64
+                    });
+                    this._completeConnection();
+                    return;
+                }
+                this._lanVerifyInProgress = false;
+                this._onLanBlocked(pair, check.reason);
+                return;
+            }
+            if (Date.now() >= this._lanVerifyDeadline) {
+                this._lanVerifyInProgress = false;
+                this._onLanBlocked(null, 'no-selected-pair');
+                return;
+            }
+            this._lanVerifyTimer = setTimeout(attempt, 150);
+        };
+        attempt();
+    }
+
+    // 校验不通过：立即断开连接并标记为受阻（不自动重连、不 ICE restart；只有用户手动重试或切换模式才会重建）
+    _onLanBlocked(pair, detail) {
+        if (this._destroyed) return;
+        this._lanVerified = false;
+        this._lanBlocked = true;
+        this._lanVerifyInProgress = false;
+        clearTimeout(this._lanVerifyTimer);
+        this._lanVerifyTimer = null;
+        clearTimeout(this._connectTimer);
+        this._connectTimer = null;
+        clearTimeout(this._iceRestartTimer);
+        this._iceRestartTimer = null;
+        this._selectedCandidatePair = pair;
+        console.warn('RTC: lan-only verification blocked connection to', this._peerId, detail, pair);
+        this._closeConnection();
+        this._emitState('failed', {reason: 'public-path-blocked'});
+        Events.fire('peer-lan-blocked', {peerId: this._peerId, reason: detail, selectedPair: pair});
+        Events.fire('peer-connection-failed', {peerId: this._peerId, reason: 'public-path-blocked', isCaller: this._isCaller});
     }
 
     _onMessage(message) {
@@ -1057,6 +1325,9 @@ class RTCPeer extends Peer {
         this._connectTimer = null;
         clearTimeout(this._iceRestartTimer);
         this._iceRestartTimer = null;
+        clearTimeout(this._lanVerifyTimer);
+        this._lanVerifyTimer = null;
+        this._lanVerifyInProgress = false;
         if (this._channel) {
             this._channel.onopen = null;
             this._channel.onclose = null;
@@ -1083,6 +1354,7 @@ class RTCPeer extends Peer {
         console.log('RTC: channel closed', this._peerId);
         this._channel = null;
         if (this._destroyed) return;
+        if (this._lanBlocked) return; // 局域网校验不通过已主动断开：不自动重连
         this._emitState('channel-closed');
         if (this._isCaller) {
             // caller 主动重建（保留条目与 UI，通道再次打开后会重新触发 peer-connected）
@@ -1099,6 +1371,11 @@ class RTCPeer extends Peer {
         const state = this._conn.connectionState;
         console.log('RTC: state changed:', state);
         if (state === 'connected') {
+            if (NetworkMode.isLanOnly() && !this._lanVerified) {
+                // 仅局域网模式：等 _onChannelOpened → _startLanVerification 校验通过后再宣布 connected
+                this._collectCandidateStats();
+                return;
+            }
             this._connectAttempt = 0;
             clearTimeout(this._connectTimer);
             this._connectTimer = null;
@@ -1108,10 +1385,12 @@ class RTCPeer extends Peer {
             this._collectCandidateStats();
         }
         else if (state === 'disconnected') {
+            if (this._lanBlocked) return;
             this._emitState('disconnected');
             if (this._isCaller) this._scheduleIceRestart('disconnected');
         }
         else if (state === 'failed') {
+            if (this._lanBlocked) return;
             this._emitState('failed');
             this._handleFailure('failed');
         }
@@ -1153,7 +1432,7 @@ class RTCPeer extends Peer {
     }
 
     _handleFailure(reason) {
-        if (this._destroyed) return;
+        if (this._destroyed || this._lanBlocked) return;
         // connectionState 与 iceConnectionState 可能几乎同时报 failed，去重
         if (Date.now() - this._lastRestartAt < 1000) return;
         this._connectAttempt++;
@@ -1216,6 +1495,13 @@ class RTCPeer extends Peer {
                 console.warn('RTC: relay candidate selected with', this._peerId, '(not a direct connection)');
                 Events.fire('peer-relay-detected', {peerId: this._peerId, selectedPair: selectedPair});
             }
+            // 仅局域网模式：已校验通过的连接若路径发生变化（如 ICE restart 后切到公网），重新校验并断开
+            if (NetworkMode.isLanOnly() && this._lanVerified && selectedPair) {
+                const check = LanPathVerifier.verifyPair(selectedPair);
+                if (!check.ok) {
+                    this._onLanBlocked(selectedPair, check.reason);
+                }
+            }
             return true;
         };
         try {
@@ -1266,7 +1552,11 @@ class RTCPeer extends Peer {
             localType: local ? local.candidateType : null,
             remoteType: remote ? remote.candidateType : null,
             localProtocol: local ? local.protocol : null,
-            remoteProtocol: remote ? remote.protocol : null
+            remoteProtocol: remote ? remote.protocol : null,
+            localAddress: local ? (local.address || null) : null,
+            remoteAddress: remote ? (remote.address || null) : null,
+            localPort: local ? (local.port || null) : null,
+            remotePort: remote ? (remote.port || null) : null
         };
     }
 
@@ -1280,7 +1570,10 @@ class RTCPeer extends Peer {
             candidateTypes: {...this._candidateTypes},
             selectedPair: this._selectedCandidatePair,
             attempts: this._connectAttempt,
-            suspended: this._suspended
+            suspended: this._suspended,
+            networkMode: NetworkMode.get(),
+            lanVerified: this._lanVerified,
+            lanBlocked: this._lanBlocked
         };
     }
 
@@ -1307,11 +1600,13 @@ class RTCPeer extends Peer {
         this._server.send(signal);
     }
 
-    // 信令层告知该设备（重新）进入房间：清理旧连接后重建（caller 立即发起，responder 等待 offer）
+    // 信令层告知该设备（重新）进入房间，或传输网络模式切换：清理旧连接后重建（caller 立即发起，responder 等待 offer）
     refresh() {
         if (this._destroyed) return;
         this._suspended = false;
         this._connectAttempt = 0;
+        this._lanBlocked = false;
+        this._lanVerified = false;
         this._closeConnection();
         if (this._isCaller) {
             this._startAsCaller();
@@ -1334,7 +1629,10 @@ class RTCPeer extends Peer {
     }
 
     _isConnected() {
-        return !!this._channel && this._channel.readyState === 'open';
+        const open = !!this._channel && this._channel.readyState === 'open';
+        if (!open) return false;
+        // 仅局域网模式：路径校验通过前的通道不算“已连接”，发送/接收都会被拦下
+        return !NetworkMode.isLanOnly() || this._lanVerified === true;
     }
 
     _isConnecting() {
@@ -1424,6 +1722,7 @@ class PeersManager {
         Events.on('ws-disconnected', _ => this._onWsDisconnected());
         Events.on('ws-relay', e => this._onWsRelay(e.detail));
         Events.on('ws-config', e => this._onWsConfig(e.detail));
+        Events.on('network-mode-changed', e => this._onNetworkModeChanged(e.detail && e.detail.mode));
         Events.on('retry-peer-connection', e => this._onRetryPeerConnection(e.detail.peerId));
         Events.on('peer-send-dropped', _ => {
             Events.fire('notify-user', Localization.getTranslation('notifications.peer-send-dropped'));
@@ -1432,6 +1731,18 @@ class PeersManager {
 
     _onWsConfig(wsConfig) {
         this._wsConfig = wsConfig;
+    }
+
+    // 切换传输网络模式：重建全部 P2P 连接，让新模式的候选过滤 / 路径校验立即生效
+    // （调用方 RoomDialog 已保证传输进行中不会触发切换）
+    _onNetworkModeChanged(mode) {
+        console.log('PeersManager: network mode changed to', mode, '- rebuilding peer connections');
+        for (const peerId in this.peers) {
+            const peer = this.peers[peerId];
+            if (peer && typeof peer.refresh === 'function') {
+                peer.refresh();
+            }
+        }
     }
 
     // 确定性角色：双方按 peerId 字典序决定，小者为 caller。与加入顺序无关，重连/刷新后保持不变，消除 glare

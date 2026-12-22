@@ -430,10 +430,10 @@ class Diagnostics {
         'peer-joined', 'peer-left', 'peers',
         'peer-connected', 'peer-disconnected',
         'peer-connection-state', 'peer-connection-failed', 'peer-connection-error',
-        'peer-connection-stats', 'peer-relay-detected', 'peer-send-dropped',
+        'peer-connection-stats', 'peer-relay-detected', 'peer-lan-verified', 'peer-lan-blocked', 'peer-send-dropped',
         'peer-send-waiting', 'peer-send-timeout',
         'files-transfer-request', 'files-received',
-        'auto-receive-updated'
+        'auto-receive-updated', 'network-mode-changed'
     ];
 
     static init() {
@@ -560,6 +560,7 @@ class Diagnostics {
                 : null,
             peers: peers,
             autoReceive: localStorage.getItem('auto_receive_files') === '1',
+            transferNetworkMode: typeof NetworkMode !== 'undefined' ? NetworkMode.get() : null,
             serviceWorker: Diagnostics._getServiceWorkerInfo(),
             recentEvents: Diagnostics.getLog()
         };

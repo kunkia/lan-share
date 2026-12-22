@@ -648,6 +648,25 @@
                         <button class="btn btn-rounded btn-grey" type="button" data-i18n-key="dialogs.close" data-i18n-attrs="text" close></button>
                     </div>
                     <!-- 房间内设备列表已移至主界面聊天式设备列表；本面板专注邀请 / 加入 / 换码 / 诊断 -->
+                    <!-- 传输网络：仅局域网直连（默认）/ 允许公网打洞 -->
+                    <div class="room-network-mode">
+                        <div class="room-network-mode-title" data-i18n-key="dialogs.network-mode-title" data-i18n-attrs="text"></div>
+                        <label class="room-network-option">
+                            <input type="radio" name="room-network-mode" value="lan">
+                            <span class="room-network-option-body">
+                                <span class="room-network-option-label" data-i18n-key="dialogs.network-mode-lan" data-i18n-attrs="text"></span>
+                                <span class="font-body2 room-network-option-hint" data-i18n-key="dialogs.network-mode-lan-hint" data-i18n-attrs="text"></span>
+                            </span>
+                        </label>
+                        <label class="room-network-option">
+                            <input type="radio" name="room-network-mode" value="any">
+                            <span class="room-network-option-body">
+                                <span class="room-network-option-label" data-i18n-key="dialogs.network-mode-any" data-i18n-attrs="text"></span>
+                                <span class="font-body2 room-network-option-hint" data-i18n-key="dialogs.network-mode-any-hint" data-i18n-attrs="text"></span>
+                            </span>
+                        </label>
+                        <p class="font-body2 room-network-mode-note" data-i18n-key="dialogs.network-mode-note" data-i18n-attrs="text"></p>
+                    </div>
                     <!-- 诊断折叠区 -->
                     <details class="room-diagnostics">
                         <summary data-i18n-key="dialogs.room-diagnostics" data-i18n-attrs="text"></summary>
