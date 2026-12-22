@@ -614,7 +614,7 @@ x-dialog hr {
     margin: 8px 12px 4px;
     padding: 10px 12px;
     border-radius: 12px;
-    background-color: var(--bg-color-secondary);
+    background-color: rgb(var(--bg-color-secondary));
     text-align: left;
 }
 
@@ -1170,7 +1170,7 @@ x-dialog x-paper {
 
 .textarea {
     color: rgb(var(--text-color)) !important;
-    background-color: var(--bg-color-secondary) !important;
+    background-color: rgb(var(--bg-color-secondary)) !important;
 }
 
 .textarea *:not(a) {
