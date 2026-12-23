@@ -124,6 +124,8 @@
         "network-mode-any": "允许公网打洞（当前方式）",
         "network-mode-any-hint": "通过 STUN 发现公网映射地址，同一局域网优先直连，跨网络时尝试公网 P2P 打洞；文件仍不经过服务器。",
         "network-mode-note": "仅局域网模式仍可能接触公网的情况：① 信令与设备发现需经 Cloudflare 信令服务器（只交换在线名单与连接信息，不含文件内容）；② VPN / 代理 / TUN 等虚拟网卡的内网地址无法在浏览器中识别，可能被当作局域网地址；③ IPv6 家庭宽带：两端使用同一 /64 前缀的公网 IPv6 地址（GUA）时按局域网放行，实际数据可能经过运营商网络路由。",
+        "network-mode-local-ip-note": "双方已能看到设备却一直连不上？浏览器可能隐藏了本机局域网 IP（手机热点下常见）。可点下方按钮授权本地网络，仅用于获取本机地址，不会录音。",
+        "local-auth-btn": "授权本地网络",
         "message_placeholder": "文本",
         "close-toast_title": "关闭通知",
         "share-text-checkbox": "分享文本时总是显示此对话框",
@@ -213,7 +215,10 @@
         "history-cleared": "传输历史已清空",
         "network-mode-busy": "有传输正在进行，暂时无法切换传输网络模式",
         "network-mode-lan-on": "已切换为仅局域网直连",
-        "network-mode-any-on": "已切换为允许公网打洞"
+        "network-mode-any-on": "已切换为允许公网打洞",
+        "local-network-granted": "已获得授权，正在用本机局域网地址重新连接…",
+        "local-network-denied": "未获得麦克风权限。可改用同一路由器 Wi-Fi 连接，或换用其他浏览器后重试。",
+        "local-network-unsupported": "当前浏览器不支持授权本地网络。请改用同一路由器 Wi-Fi 连接，或换用其他浏览器。"
     },
     "document-titles": {
         "message-received": "收到信息",
@@ -241,6 +246,8 @@
         "open-panel_title": "打开房间面板（邀请码、二维码、诊断信息）",
         "invite": "邀请",
         "retry": "重试",
+        "grant-local-retry": "授权本地网络并重试",
+        "grant-local-hint": "浏览器隐藏了局域网地址，授权后才能直连；仅用于获取本机 IP，不会录音。",
         "send-file": "发送文件",
         "send-text": "发送文本",
         "status-connecting": "连接中…",

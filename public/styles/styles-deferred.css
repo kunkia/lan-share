@@ -240,6 +240,22 @@ x-peer .peer-retry {
     color: rgb(var(--bg-color));
 }
 
+x-peer .peer-grant-local {
+    background-color: var(--primary-color);
+    color: rgb(var(--bg-color));
+}
+
+x-peer .peer-grant-hint {
+    font-size: 12px;
+    line-height: 17px;
+    opacity: 0.85;
+    margin-top: 2px;
+}
+
+x-peer .peer-grant-hint[hidden] {
+    display: none;
+}
+
 /* 拖拽文件到设备行 */
 
 x-peer[drop] {
@@ -314,6 +330,39 @@ input:checked + .slider:before {
 
 .slider.round:before {
     border-radius: 50%;
+}
+
+/* 弹窗常驻右上角关闭按钮（不随内容滚动）：避免小屏时底部“关闭”按钮被挤出可视区域 */
+x-dialog .dialog-close-x {
+    position: fixed;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    z-index: 40;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-family: inherit;
+    font-size: 26px;
+    line-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+x-dialog:not([show]) .dialog-close-x {
+    display: none;
+}
+
+x-dialog .dialog-close-x:active {
+    background: rgba(0, 0, 0, 0.82);
 }
 
 /* Dialog */
@@ -666,6 +715,19 @@ x-dialog hr {
     font-size: 12px;
     line-height: 17px;
     word-break: break-word;
+}
+
+.room-network-mode-note + .room-network-mode-note {
+    margin-top: 6px;
+    padding-top: 0;
+    border-top: none;
+    opacity: 0.85;
+}
+
+.room-local-auth-row {
+    display: flex;
+    justify-content: flex-start;
+    margin-top: 8px;
 }
 
 /* Room diagnostics fold */

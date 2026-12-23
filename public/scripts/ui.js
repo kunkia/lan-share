@@ -68,6 +68,7 @@ class PeersUI {
         st.state = 'connecting';
         st.reason = null;
         st.lastError = null;
+        st.localAddressHidden = false;
         st.updatedAt = Date.now();
         this._emitPeerStateChanged(peerId);
     }
@@ -91,6 +92,7 @@ class PeersUI {
                 selectedPair: null,
                 reason: null,
                 lastError: null,
+                localAddressHidden: false,
                 updatedAt: Date.now()
             };
         }
@@ -111,9 +113,11 @@ class PeersUI {
         if (detail.candidateTypes) st.candidateTypes = detail.candidateTypes;
         if (detail.selectedPair) st.selectedPair = detail.selectedPair;
         if (detail.reason) st.reason = detail.reason;
+        if (detail.localAddressHidden !== undefined) st.localAddressHidden = !!detail.localAddressHidden;
         if (detail.state === 'connected') {
             st.reason = null;
             st.lastError = null;
+            st.localAddressHidden = false;
         }
         st.updatedAt = Date.now();
         this._emitPeerStateChanged(detail.peerId);
@@ -134,6 +138,7 @@ class PeersUI {
         st.state = 'failed';
         st.isCaller = detail.isCaller;
         st.reason = detail.reason;
+        st.localAddressHidden = !!detail.localAddressHidden;
         st.updatedAt = Date.now();
         this._emitPeerStateChanged(detail.peerId);
     }
@@ -602,11 +607,13 @@ class PeerUI {
                 <div class="peer-status-line font-body2">
                     <span class="status"></span>
                 </div>
+                <div class="peer-grant-hint font-body2" hidden></div>
                 <div class="peer-progress" hidden><div class="peer-progress-bar"></div></div>
             </div>
             <div class="peer-actions">
                 <button type="button" class="btn btn-small btn-rounded btn-grey peer-send-file"></button>
                 <button type="button" class="btn btn-small btn-rounded btn-grey peer-send-text"></button>
+                <button type="button" class="btn btn-small btn-rounded peer-grant-local" hidden></button>
                 <button type="button" class="btn btn-small btn-rounded btn-grey peer-retry" hidden></button>
             </div>`;
 
@@ -617,11 +624,13 @@ class PeerUI {
         this.$deviceName = this.$el.querySelector('.device-name');
         this.$lastTransfer = this.$el.querySelector('.last-transfer');
         this.$status = this.$el.querySelector('.status');
+        this.$grantHint = this.$el.querySelector('.peer-grant-hint');
         this.$progress = this.$el.querySelector('.peer-progress');
         this.$progressBar = this.$el.querySelector('.peer-progress-bar');
         this.$sendFile = this.$el.querySelector('.peer-send-file');
         this.$sendText = this.$el.querySelector('.peer-send-text');
         this.$retry = this.$el.querySelector('.peer-retry');
+        this.$grantLocal = this.$el.querySelector('.peer-grant-local');
         this.$input = this.$el.querySelector('.peer-file-input');
 
         // 稳定头像底色（按设备 id 哈希色相）
@@ -659,6 +668,7 @@ class PeerUI {
         this._callbackSendFile = e => { e.stopPropagation(); this._pickFiles(); };
         this._callbackSendText = e => { e.stopPropagation(); this._requestSendText(); };
         this._callbackRetry = e => { e.stopPropagation(); this._retry(); };
+        this._callbackGrantLocal = e => { e.stopPropagation(); this._requestLocalNetworkAccess(); };
         this._callbackDrop = e => this._onDrop(e);
         this._callbackDragEnd = e => this._onDragEnd(e);
         this._callbackDragLeave = e => this._onDragEnd(e);
@@ -681,6 +691,7 @@ class PeerUI {
         this.$sendFile.addEventListener('click', this._callbackSendFile);
         this.$sendText.addEventListener('click', this._callbackSendText);
         this.$retry.addEventListener('click', this._callbackRetry);
+        this.$grantLocal.addEventListener('click', this._callbackGrantLocal);
     }
 
     _displayName() {
@@ -723,7 +734,12 @@ class PeerUI {
         else if (!wsConnected && state !== 'connected' && state !== 'failed') {
             state = 'suspended';
         }
-        return {state: state, reason: st.reason || null, lastError: st.lastError || null};
+        return {
+            state: state,
+            reason: st.reason || null,
+            lastError: st.lastError || null,
+            localAddressHidden: !!st.localAddressHidden
+        };
     }
 
     _isConnected() {
@@ -790,14 +806,19 @@ class PeerUI {
             this.$avatarIconUse.setAttribute('xlink:href', icon);
         }
 
-        const {state} = this._displayState();
+        const {state, localAddressHidden} = this._displayState();
         this.$el.dataset.state = state;
         this.$el.classList.toggle('connected', state === 'connected');
 
-        // 只有直连已建立才允许发送；失败/等待时只给“重试”
+        // 只有直连已建立才允许发送；失败/等待时只给“重试”（若检测到浏览器隐藏了局域网地址，额外给出授权按钮）
         const retryable = ['failed', 'disconnected', 'channel-closed'].includes(state);
         this.$retry.hidden = !retryable;
         this.$retry.textContent = Localization.getTranslation('room.retry');
+        const showGrantLocal = state === 'failed' && localAddressHidden;
+        this.$grantLocal.hidden = !showGrantLocal;
+        this.$grantLocal.textContent = Localization.getTranslation('room.grant-local-retry');
+        this.$grantHint.hidden = !showGrantLocal;
+        this.$grantHint.textContent = showGrantLocal ? Localization.getTranslation('room.grant-local-hint') : '';
         this.$sendFile.disabled = state !== 'connected';
         this.$sendText.disabled = state !== 'connected';
         this.$sendFile.textContent = Localization.getTranslation('room.send-file');
@@ -893,6 +914,10 @@ class PeerUI {
 
     _retry() {
         Events.fire('retry-peer-connection', {peerId: this._peer.id});
+    }
+
+    _requestLocalNetworkAccess() {
+        Events.fire('request-local-network-access', {peerId: this._peer.id});
     }
 
     _onRowClick(e) {
@@ -1020,6 +1045,32 @@ class Dialog {
         this.$closeBtns.forEach(el => {
             el.addEventListener('click', _ => this.hide())
         });
+
+        // 弹窗常驻关闭入口：右上角 × 按钮 + 点击遮罩空白处关闭。
+        // 接收确认弹窗例外：关闭等同于忽略请求，必须由用户明确点“接受/拒绝”。
+        const isDialogElement = this.$el && this.$el.tagName.toLowerCase() === 'x-dialog';
+        this._allowBackdropClose = isDialogElement && id !== 'receive-request-dialog';
+        this.$closeX = null;
+        if (isDialogElement && id !== 'receive-request-dialog') {
+            this.$closeX = document.createElement('button');
+            this.$closeX.type = 'button';
+            this.$closeX.className = 'dialog-close-x';
+            this.$closeX.textContent = '×';
+            this.$closeX.setAttribute('data-i18n-key', 'dialogs.close');
+            this.$closeX.setAttribute('data-i18n-attrs', 'aria-label');
+            this.$closeX.setAttribute('aria-label', Localization.getTranslation('dialogs.close'));
+            this.$closeX.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.hide();
+            });
+            this.$el.appendChild(this.$closeX);
+        }
+        if (this._allowBackdropClose && this.$xBackground) {
+            this.$xBackground.addEventListener('click', e => {
+                if (e.target === this.$xBackground) this.hide();
+            });
+        }
 
         Events.on('peer-disconnected', e => this._onPeerDisconnected(e.detail));
     }
@@ -2228,6 +2279,11 @@ class RoomDialog extends Dialog {
         // 关于页已移除：版本号显示在诊断折叠区底部
         this.$diagnosticsVersion = this.$el.querySelector('.room-diagnostics-version');
         if (this.$diagnosticsVersion) this.$diagnosticsVersion.textContent = `v${APP_VERSION}`;
+
+        this.$localAuthBtn = this.$el.querySelector('.room-local-auth');
+        if (this.$localAuthBtn) {
+            this.$localAuthBtn.addEventListener('click', _ => Events.fire('request-local-network-access', {}));
+        }
 
         // 传输网络模式：仅局域网直连（默认）/ 允许公网打洞
         this.$networkRadios = this.$el.querySelectorAll('input[name="room-network-mode"]');

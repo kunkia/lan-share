@@ -30,6 +30,36 @@ class NetworkMode {
     }
 }
 
+// 本地网络地址授权：Chrome/Edge 默认用 mDNS（随机 xxxx.local）隐藏真实内网 IP，
+// Safari 则默认直接过滤掉 host 候选；两者都规定“站点获得麦克风/摄像头授权后暴露真实局域网地址”。
+// 这里只借用一次纯音频 getUserMedia 触发授权，拿到结果立即停掉所有轨道，不录音、不保存任何数据。
+class LocalAddressPermission {
+    static isSupported() {
+        return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+    }
+
+    // 返回 {granted: boolean, supported: boolean}
+    static async request() {
+        if (!LocalAddressPermission.isSupported()) {
+            return {granted: false, supported: false};
+        }
+        let stream = null;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({audio: true, video: false});
+            return {granted: true, supported: true};
+        } catch (e) {
+            console.warn('LocalAddressPermission: request denied or failed', e);
+            return {granted: false, supported: true};
+        } finally {
+            if (stream) {
+                stream.getTracks().forEach(track => {
+                    try { track.stop(); } catch (e) {}
+                });
+            }
+        }
+    }
+}
+
 // 仅局域网模式下的路径判定：只认 host 候选 + 局域网地址（内网 IPv4 / ULA / link-local / mDNS .local）。
 // IPv6 家庭局域网内设备通常直接用公网 GUA 地址互访，因此双方同 /64 前缀时按局域网放行。
 class LanPathVerifier {
@@ -926,6 +956,9 @@ class RTCPeer extends Peer {
         this._remoteDescriptionSet = false;
         this._remoteFingerprint = null;
         this._candidateTypes = {host: 0, srflx: 0, prflx: 0, relay: 0};
+        // 本端收集到的 host 候选里：真实 IP（数字地址）与 mDNS 匿名名（.local）各有多少个
+        this._numericHostCandidates = 0;
+        this._mdnsHostCandidates = 0;
         this._selectedCandidatePair = null;
         this._suspended = false;
         this._destroyed = false;
@@ -971,6 +1004,8 @@ class RTCPeer extends Peer {
         this._remoteDescriptionSet = false;
         this._remoteFingerprint = null;
         this._candidateTypes = {host: 0, srflx: 0, prflx: 0, relay: 0};
+        this._numericHostCandidates = 0;
+        this._mdnsHostCandidates = 0;
         this._selectedCandidatePair = null;
         this._lanVerified = false;
 
@@ -1017,9 +1052,15 @@ class RTCPeer extends Peer {
     _onIceCandidate(event) {
         if (!event.candidate) return;  // gathering 结束
         // 统计候选类型（host / srflx / prflx / relay），供诊断面板展示
-        const match = / typ (\w+)/.exec(event.candidate.candidate || '');
+        const candidateString = event.candidate.candidate || '';
+        const match = / typ (\w+)/.exec(candidateString);
         const type = event.candidate.type || (match ? match[1] : 'unknown');
         if (this._candidateTypes[type] !== undefined) this._candidateTypes[type]++;
+        if (type === 'host') {
+            // mDNS 匿名候选形如 <uuid>.local：浏览器隐藏了真实内网 IP
+            if (/\.local(?:\s|$)/.test(candidateString)) this._mdnsHostCandidates++;
+            else this._numericHostCandidates++;
+        }
         // 仅局域网模式：只外发 host 候选，srflx/prflx/relay 一律丢弃
         if (NetworkMode.isLanOnly() && type !== 'host') {
             console.log('RTC: lan-only mode drops non-host local candidate:', type);
@@ -1255,9 +1296,16 @@ class RTCPeer extends Peer {
         this._selectedCandidatePair = pair;
         console.warn('RTC: lan-only verification blocked connection to', this._peerId, detail, pair);
         this._closeConnection();
-        this._emitState('failed', {reason: 'public-path-blocked'});
+        const hidden = this._isLocalAddressHidden();
+        this._emitState('failed', {reason: 'public-path-blocked', localAddressHidden: hidden});
         Events.fire('peer-lan-blocked', {peerId: this._peerId, reason: detail, selectedPair: pair});
-        Events.fire('peer-connection-failed', {peerId: this._peerId, reason: 'public-path-blocked', isCaller: this._isCaller});
+        Events.fire('peer-connection-failed', {peerId: this._peerId, reason: 'public-path-blocked', isCaller: this._isCaller, localAddressHidden: hidden});
+    }
+
+    // 本端是否没有拿到任何真实 IP 的 host 候选（只有 .local 匿名候选，或完全没有 host 候选，如 Safari 未授权）。
+    // 这种情况下几乎必然是浏览器隐藏了局域网地址，提示用户可授权本地网络访问后重试。
+    _isLocalAddressHidden() {
+        return this._numericHostCandidates === 0;
     }
 
     _onMessage(message) {
@@ -1391,7 +1439,7 @@ class RTCPeer extends Peer {
         }
         else if (state === 'failed') {
             if (this._lanBlocked) return;
-            this._emitState('failed');
+            this._emitState('failed', {localAddressHidden: this._isLocalAddressHidden()});
             this._handleFailure('failed');
         }
     }
@@ -1445,8 +1493,9 @@ class RTCPeer extends Peer {
         }
         clearTimeout(this._connectTimer);
         this._connectTimer = null;
-        this._emitState('failed', {reason: reason});
-        Events.fire('peer-connection-failed', {peerId: this._peerId, reason: reason, isCaller: this._isCaller});
+        const hidden = this._isLocalAddressHidden();
+        this._emitState('failed', {reason: reason, localAddressHidden: hidden});
+        Events.fire('peer-connection-failed', {peerId: this._peerId, reason: reason, isCaller: this._isCaller, localAddressHidden: hidden});
     }
 
     _iceRestart() {
@@ -1568,6 +1617,9 @@ class RTCPeer extends Peer {
             iceConnectionState: this._conn ? this._conn.iceConnectionState : 'closed',
             signalingState: this._conn ? this._conn.signalingState : 'closed',
             candidateTypes: {...this._candidateTypes},
+            numericHostCandidates: this._numericHostCandidates,
+            mdnsHostCandidates: this._mdnsHostCandidates,
+            localAddressHidden: this._isLocalAddressHidden(),
             selectedPair: this._selectedCandidatePair,
             attempts: this._connectAttempt,
             suspended: this._suspended,
@@ -1724,6 +1776,7 @@ class PeersManager {
         Events.on('ws-config', e => this._onWsConfig(e.detail));
         Events.on('network-mode-changed', e => this._onNetworkModeChanged(e.detail && e.detail.mode));
         Events.on('retry-peer-connection', e => this._onRetryPeerConnection(e.detail.peerId));
+        Events.on('request-local-network-access', e => this._onRequestLocalNetworkAccess(e.detail && e.detail.peerId));
         Events.on('peer-send-dropped', _ => {
             Events.fire('notify-user', Localization.getTranslation('notifications.peer-send-dropped'));
         });
@@ -1760,6 +1813,27 @@ class PeersManager {
     _onRetryPeerConnection(peerId) {
         const peer = this.peers[peerId];
         if (peer && typeof peer.retry === 'function') peer.retry();
+    }
+
+    // 用户点击“授权本地网络并重试”：借用一次纯音频 getUserMedia 让浏览器放开真实局域网 IP 候选，
+    // 授权后立即停轨（不录音），并重建所有尚未连通的设备连接。
+    async _onRequestLocalNetworkAccess(peerId) {
+        const result = await LocalAddressPermission.request();
+        if (!result.granted) {
+            const key = result.supported ? 'notifications.local-network-denied' : 'notifications.local-network-unsupported';
+            Events.fire('notify-user', Localization.getTranslation(key));
+            return;
+        }
+        const targets = [];
+        for (const id in this.peers) {
+            const peer = this.peers[id];
+            if (!peer || typeof peer.retry !== 'function') continue;
+            const connected = typeof peer._isConnected === 'function' && peer._isConnected();
+            if (!connected) targets.push(id);
+        }
+        if (peerId && this.peers[peerId] && !targets.includes(peerId)) targets.push(peerId);
+        targets.forEach(id => Events.fire('retry-peer-connection', {peerId: id}));
+        Events.fire('notify-user', Localization.getTranslation('notifications.local-network-granted'));
     }
 
     _refreshPeer(peerId, roomType, roomId) {

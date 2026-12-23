@@ -128,6 +128,8 @@
         "network-mode-any": "Allow public-network hole punching (current behavior)",
         "network-mode-any-hint": "Uses STUN to discover public mapped addresses; prefers a direct connection on the same LAN and tries P2P hole punching across networks. Files still never go through the server.",
         "network-mode-note": "Cases where LAN-only mode may still touch the public network: (1) signaling and device discovery go through the Cloudflare signaling server (online roster and connection info only, no file content); (2) private addresses of VPN / proxy / TUN virtual adapters cannot be identified by the browser and may be treated as LAN addresses; (3) IPv6 home broadband: when both sides use public IPv6 addresses (GUA) with the same /64 prefix, the path is allowed as LAN, and traffic may still be routed over the ISP's public network.",
+        "network-mode-local-ip-note": "Both devices are visible but still cannot connect? The browser may be hiding this device's LAN IP (common on phone hotspots). Tap the button below to grant local network access — used only to learn this device's address, nothing is recorded.",
+        "local-auth-btn": "Grant local network access",
         "approve": "approve",
         "share-text-title": "Share Text Message",
         "share-text-subtitle": "Edit message before sending:",
@@ -212,7 +214,10 @@
         "history-cleared": "Transfer history cleared",
         "network-mode-busy": "A transfer is in progress. The transfer network mode cannot be changed right now.",
         "network-mode-lan-on": "Switched to LAN-only direct connection",
-        "network-mode-any-on": "Switched to allow public-network hole punching"
+        "network-mode-any-on": "Switched to allow public-network hole punching",
+        "local-network-granted": "Permission granted. Reconnecting using this device's LAN address…",
+        "local-network-denied": "Microphone permission was not granted. Try connecting both devices to the same Wi-Fi router, or use another browser and retry.",
+        "local-network-unsupported": "This browser does not support local network authorization. Try connecting both devices to the same Wi-Fi router, or use another browser."
     },
     "document-titles": {
         "file-received": "File Received",
@@ -240,6 +245,8 @@
         "open-panel_title": "Open room panel (invite code, QR, diagnostics)",
         "invite": "Invite",
         "retry": "Retry",
+        "grant-local-retry": "Grant LAN access & retry",
+        "grant-local-hint": "The browser is hiding LAN addresses. Grant access to connect directly — used only to obtain this device's IP; nothing is recorded.",
         "send-file": "Send files",
         "send-text": "Send text",
         "status-connecting": "Connecting…",
